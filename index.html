@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>TRU Rewind — Live Stream Buffer</title>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --panel: #141a22;
+      --accent: #3b82f6;
+      --accent2: #22c55e;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --danger: #ef4444;
+      --border: #1f2937;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      line-height: 1.4;
+    }
+    header {
+      padding: 12px 16px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header h1 {
+      font-size: 1.15rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    header .tag {
+      font-size: 0.7rem;
+      background: #1e3a5f;
+      color: #93c5fd;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      max-width: 1200px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 12px;
+      gap: 12px;
+    }
+    .mode-tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .mode-tabs button {
+      flex: 1;
+      min-width: 140px;
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.9rem;
+      transition: all 0.15s;
+    }
+    .mode-tabs button.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: white;
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .panel h2 {
+      font-size: 0.95rem;
+      margin-bottom: 10px;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .input-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    input[type="url"], input[type="text"] {
+      flex: 1;
+      min-width: 200px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0f1419;
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    button.primary {
+      padding: 10px 16px;
+      background: var(--accent);
+      color: white;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    button.primary:hover { filter: brightness(1.1); }
+    button.primary:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    button.secondary {
+      padding: 8px 12px;
+      background: #1f2937;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+    button.secondary:hover { background: #374151; }
+    button.danger {
+      background: #7f1d1d;
+      border-color: #991b1b;
+    }
+    .video-wrap {
+      position: relative;
+      background: #000;
+      border-radius: 10px;
+      overflow: hidden;
+      aspect-ratio: 16/9;
+      max-height: 60vh;
+    }
+    video {
+      width: 100%;
+      height: 100%;
+      display: block;
+      background: #000;
+    }
+    .overlay-status {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(0,0,0,0.7);
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      pointer-events: none;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-top: 10px;
+    }
+    .controls .group {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .controls label {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    select, input[type="range"] {
+      background: #0f1419;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+    }
+    .status {
+      font-size: 0.85rem;
+      color: var(--muted);
+      padding: 8px 0;
+      min-height: 1.4em;
+    }
+    .status.error { color: var(--danger); }
+    .status.ok { color: var(--accent2); }
+    .hint {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 8px;
+      line-height: 1.5;
+    }
+    .buffer-bar {
+      height: 4px;
+      background: #1f2937;
+      border-radius: 2px;
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .buffer-fill {
+      height: 100%;
+      background: var(--accent2);
+      width: 0%;
+      transition: width 0.3s;
+    }
+    footer {
+      text-align: center;
+      padding: 10px;
+      font-size: 0.75rem;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
+    }
+    @media (max-width: 600px) {
+      .video-wrap { max-height: 40vh; }
+      header h1 { font-size: 1rem; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>TRU Rewind</h1>
+    <span class="tag">single-file · offline-capable</span>
+  </header>
+
+  <div class="main">
+    <div class="mode-tabs">
+      <button id="tab-direct" class="active" onclick="setMode('direct')">Mode 1 · Direct Stream</button>
+      <button id="tab-capture" onclick="setMode('capture')">Mode 2 · Tab / Screen Capture</button>
+    </div>
+
+    <!-- Mode 1 -->
+    <div id="panel-direct" class="panel">
+      <h2>Paste direct .m3u8 / .mp4 / .webm URL</h2>
+      <div class="input-row">
+        <input type="url" id="stream-url" placeholder="https://example.com/live.m3u8 or .mp4" autocomplete="off">
+        <button class="primary" id="btn-load" onclick="loadDirect()">Load Stream</button>
+      </div>
+      <p class="hint">
+        Best for clean feeds. On iPhone/Safari, native HLS (.m3u8) works. On Chrome, prefer .mp4 or use Capture mode if the stream is locked behind a page.
+        No ads, no page chrome — pure video.
+      </p>
+    </div>
+
+    <!-- Mode 2 -->
+    <div id="panel-capture" class="panel" style="display:none">
+      <h2>Capture a browser tab or window</h2>
+      <div class="input-row">
+        <button class="primary" id="btn-capture" onclick="startCapture()">Capture Game Tab / Window</button>
+        <button class="secondary danger" id="btn-stop-capture" onclick="stopCapture()" style="display:none">Stop Capture</button>
+      </div>
+      <p class="hint">
+        Keep the game open in another tab (block ads with uBlock/Brave). Click Capture, choose that tab, share audio if wanted.
+        A rolling ~3-minute buffer is kept in memory so you can instantly rewind big plays.
+        <br><strong>Note:</strong> getDisplayMedia is unavailable on iOS Safari. Use Mode 1 on iPhone.
+      </p>
+    </div>
+
+    <!-- Player -->
+    <div class="video-wrap">
+      <video id="player" playsinline controls></video>
+      <div class="overlay-status" id="overlay">Ready</div>
+    </div>
+
+    <div class="buffer-bar"><div class="buffer-fill" id="buffer-fill"></div></div>
+
+    <!-- Shared controls -->
+    <div class="panel">
+      <div class="controls">
+        <div class="group">
+          <button class="secondary" onclick="togglePlay()">Play / Pause</button>
+          <button class="secondary" onclick="seekRel(-10)">−10s</button>
+          <button class="secondary" onclick="seekRel(-30)">−30s</button>
+          <button class="secondary" onclick="seekRel(-60)">−1m</button>
+          <button class="secondary" onclick="seekRel(-180)">−3m</button>
+          <button class="secondary" onclick="jumpLive()">Live Edge</button>
+        </div>
+        <div class="group">
+          <label>Speed</label>
+          <select id="speed" onchange="setSpeed(this.value)">
+            <option value="0.25">0.25×</option>
+            <option value="0.5">0.5×</option>
+            <option value="0.75">0.75×</option>
+            <option value="1" selected>1×</option>
+            <option value="1.25">1.25×</option>
+            <option value="1.5">1.5×</option>
+            <option value="2">2×</option>
+          </select>
+        </div>
+        <div class="group">
+          <button class="secondary" id="btn-replay" onclick="replayBuffer()" style="display:none">Replay Buffer</button>
+        </div>
+      </div>
+      <div class="status" id="status">Paste a stream URL or start a capture.</div>
+    </div>
+  </div>
+
+  <footer>
+    TRU Rewind · pure client-side · no telemetry · for review &amp; learning
+  </footer>
+
+  <script>
+    // ========== State ==========
+    let mode = 'direct';
+    let mediaStream = null;
+    let mediaRecorder = null;
+    let recordedChunks = [];          // circular buffer of Blobs
+    const MAX_BUFFER_MS = 3 * 60 * 1000; // 3 minutes
+    let bufferStartTime = 0;
+    let isRecording = false;
+    let isPlayingBuffer = false;
+    let liveVideo = null;             // for capture live preview
+
+    const player = document.getElementById('player');
+    const statusEl = document.getElementById('status');
+    const overlay = document.getElementById('overlay');
+    const bufferFill = document.getElementById('buffer-fill');
+
+    // ========== Mode switching ==========
+    function setMode(m) {
+      mode = m;
+      document.getElementById('tab-direct').classList.toggle('active', m === 'direct');
+      document.getElementById('tab-capture').classList.toggle('active', m === 'capture');
+      document.getElementById('panel-direct').style.display = m === 'direct' ? 'block' : 'none';
+      document.getElementById('panel-capture').style.display = m === 'capture' ? 'block' : 'none';
+      document.getElementById('btn-replay').style.display = m === 'capture' ? 'inline-block' : 'none';
+      stopEverything();
+      setStatus('Mode switched. ' + (m === 'direct' ? 'Paste a direct stream URL.' : 'Click Capture Game Tab.'));
+    }
+
+    // ========== Helpers ==========
+    function setStatus(msg, type = '') {
+      statusEl.textContent = msg;
+      statusEl.className = 'status' + (type ? ' ' + type : '');
+      overlay.textContent = msg.length > 40 ? msg.slice(0, 37) + '…' : msg;
+    }
+
+    function updateBufferUI() {
+      if (!isRecording || recordedChunks.length === 0) {
+        bufferFill.style.width = '0%';
+        return;
+      }
+      // rough estimate based on chunk count (each ~1s)
+      const pct = Math.min(100, (recordedChunks.length / 180) * 100);
+      bufferFill.style.width = pct + '%';
+    }
+
+    function stopEverything() {
+      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        try { mediaRecorder.stop(); } catch(e) {}
+      }
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(t => t.stop());
+        mediaStream = null;
+      }
+      recordedChunks = [];
+      isRecording = false;
+      isPlayingBuffer = false;
+      player.srcObject = null;
+      player.removeAttribute('src');
+      player.load();
+      document.getElementById('btn-stop-capture').style.display = 'none';
+      document.getElementById('btn-capture').style.display = 'inline-block';
+      updateBufferUI();
+    }
+
+    // ========== Mode 1: Direct ==========
+    function loadDirect() {
+      const url = document.getElementById('stream-url').value.trim();
+      if (!url) {
+        setStatus('Enter a stream URL first.', 'error');
+        return;
+      }
+      stopEverything();
+      player.srcObject = null;
+      player.src = url;
+      player.load();
+      player.play().then(() => {
+        setStatus('Playing direct stream. Use controls to pause / speed / seek within available buffer.', 'ok');
+      }).catch(err => {
+        setStatus('Playback failed: ' + err.message + ' (CORS, format, or DRM?)', 'error');
+      });
+      player.onerror = () => setStatus('Video error — check URL, CORS, or try Capture mode.', 'error');
+    }
+
+    // ========== Mode 2: Capture ==========
+    async function startCapture() {
+      try {
+        stopEverything();
+        mediaStream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: 30 },
+          audio: true
+        });
+
+        // Live preview
+        player.srcObject = mediaStream;
+        player.muted = false;
+        await player.play();
+
+        // Start recording into circular buffer
+        const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+          ? 'video/webm;codecs=vp9,opus'
+          : MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
+            ? 'video/webm;codecs=vp8,opus'
+            : 'video/webm';
+
+        mediaRecorder = new MediaRecorder(mediaStream, {
+          mimeType: mime,
+          videoBitsPerSecond: 2500000
+        });
+
+        recordedChunks = [];
+        bufferStartTime = Date.now();
+        isRecording = true;
+
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) {
+            recordedChunks.push({ blob: e.data, ts: Date.now() });
+            // prune older than ~3 min
+            const cutoff = Date.now() - MAX_BUFFER_MS;
+            while (recordedChunks.length > 0 && recordedChunks[0].ts < cutoff) {
+              recordedChunks.shift();
+            }
+            // also hard-cap by count (~180 × 1s)
+            while (recordedChunks.length > 200) recordedChunks.shift();
+            updateBufferUI();
+          }
+        };
+
+        mediaRecorder.onstop = () => {
+          isRecording = false;
+          setStatus('Recording stopped. Buffer retained until next capture.');
+        };
+
+        // timeslice every 1 second for fine-grained rewind
+        mediaRecorder.start(1000);
+
+        // When user stops sharing from the browser UI
+        mediaStream.getVideoTracks()[0].onended = () => {
+          stopCapture();
+        };
+
+        document.getElementById('btn-capture').style.display = 'none';
+        document.getElementById('btn-stop-capture').style.display = 'inline-block';
+        setStatus('Capturing + buffering last ~3 minutes. Big play? Hit −30s or Replay Buffer.', 'ok');
+      } catch (err) {
+        setStatus('Capture failed: ' + err.message + (err.name === 'NotAllowedError' ? ' (permission denied)' : ''), 'error');
+      }
+    }
+
+    function stopCapture() {
+      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        mediaRecorder.stop();
+      }
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(t => t.stop());
+        mediaStream = null;
+      }
+      isRecording = false;
+      player.srcObject = null;
+      document.getElementById('btn-stop-capture').style.display = 'none';
+      document.getElementById('btn-capture').style.display = 'inline-block';
+      setStatus('Capture stopped. Buffer still available for Replay.');
+      updateBufferUI();
+    }
+
+    // Replay the entire current buffer (or last portion)
+    function replayBuffer() {
+      if (recordedChunks.length === 0) {
+        setStatus('No buffer yet. Capture first.', 'error');
+        return;
+      }
+      isPlayingBuffer = true;
+      const blobs = recordedChunks.map(c => c.blob);
+      const full = new Blob(blobs, { type: blobs[0].type || 'video/webm' });
+      const url = URL.createObjectURL(full);
+      player.srcObject = null;
+      player.src = url;
+      player.playbackRate = 1;
+      player.play().then(() => {
+        setStatus('Replaying buffer (' + Math.round(recordedChunks.length) + 's approx). Use speed / seek.', 'ok');
+      }).catch(e => setStatus('Replay error: ' + e.message, 'error'));
+      player.onended = () => {
+        // return to live if still capturing
+        if (mediaStream && mediaStream.active) {
+          player.srcObject = mediaStream;
+          player.play();
+          isPlayingBuffer = false;
+          setStatus('Back to live capture.', 'ok');
+        }
+      };
+    }
+
+    // ========== Shared transport controls ==========
+    function togglePlay() {
+      if (player.paused) player.play();
+      else player.pause();
+    }
+
+    function setSpeed(v) {
+      player.playbackRate = parseFloat(v);
+    }
+
+    function seekRel(seconds) {
+      if (isPlayingBuffer || player.src) {
+        // normal seek on the loaded media
+        const t = Math.max(0, Math.min(player.duration || Infinity, player.currentTime + seconds));
+        player.currentTime = t;
+        setStatus('Seeked to ' + formatTime(t));
+        return;
+      }
+      // For live capture we approximate by replaying a slice of the buffer
+      if (mode === 'capture' && recordedChunks.length > 0) {
+        const targetMs = Math.abs(seconds) * 1000;
+        const now = Date.now();
+        const slice = recordedChunks.filter(c => c.ts >= now - targetMs - 2000); // a bit extra
+        if (slice.length === 0) {
+          setStatus('Not enough buffer yet for that rewind.', 'error');
+          return;
+        }
+        const blobs = slice.map(c => c.blob);
+        const full = new Blob(blobs, { type: blobs[0].type || 'video/webm' });
+        const url = URL.createObjectURL(full);
+        isPlayingBuffer = true;
+        player.srcObject = null;
+        player.src = url;
+        player.currentTime = 0;
+        player.play();
+        setStatus('Rewound ~' + Math.abs(seconds) + 's from buffer. Playing…', 'ok');
+        player.onended = () => {
+          if (mediaStream && mediaStream.active) {
+            player.srcObject = mediaStream;
+            player.play();
+            isPlayingBuffer = false;
+            setStatus('Back to live.', 'ok');
+          }
+        };
+      } else {
+        setStatus('Seek not available in current state.', 'error');
+      }
+    }
+
+    function jumpLive() {
+      if (mode === 'capture' && mediaStream && mediaStream.active) {
+        player.srcObject = mediaStream;
+        player.play();
+        isPlayingBuffer = false;
+        setStatus('Jumped to live edge.', 'ok');
+      } else if (player.seekable && player.seekable.length) {
+        player.currentTime = player.seekable.end(0);
+        setStatus('Jumped to live edge of stream.', 'ok');
+      } else {
+        setStatus('Live edge not available.', 'error');
+      }
+    }
+
+    function formatTime(s) {
+      if (!isFinite(s)) return '—';
+      const m = Math.floor(s / 60);
+      const sec = Math.floor(s % 60);
+      return m + ':' + String(sec).padStart(2, '0');
+    }
+
+    // Keyboard shortcuts
+    document.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT') return;
+      if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+      if (e.code === 'ArrowLeft') seekRel(-10);
+      if (e.code === 'ArrowRight') seekRel(10);
+    });
+
+    // Init
+    setStatus('Paste a stream URL or start a capture.');
+  </script>
+</body>
+</html>
