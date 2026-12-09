@@ -209,6 +209,12 @@
         <option value="600">10 min</option>
         <option value="900">15 min</option>
       </select>
+      <label class="buffer-info" for="bitrateSelect">Bitrate</label>
+      <select id="bitrateSelect" title="Capture bitrate (affects RAM)">
+        <option value="2500000" selected>Standard ~2.5 Mbps</option>
+        <option value="6000000">High ~6 Mbps</option>
+        <option value="0">Native (browser default)</option>
+      </select>
       <select id="speedSelect" title="Playback speed">
         <option value="0.25">0.25×</option>
         <option value="0.5">0.5×</option>
@@ -236,7 +242,7 @@
 <div class="note">
   <strong>Mode 1 — Direct URL:</strong> Paste a clean .m3u8 / .mp4 / .webm. Strips site chrome and ads. Native HLS works best in Safari / iOS. On Chrome prefer progressive sources or use Capture.<br>
   <strong>Mode 2 — Tab Capture:</strong> Open the game in another tab (Brave / uBlock recommended). Click <em>Capture Tab</em>, share that tab (include audio). A rolling in-memory buffer records continuously. Use the rewind buttons or scrub bar, then <em>JUMP TO LIVE</em>.<br>
-  <span class="warn-text">Memory note:</span> Buffer lives only in RAM. 10–15 min of 1080p can use hundreds of MB. Close the tab when finished. Capture is unavailable on iOS Safari.
+  <span class="warn-text">Memory note:</span> Buffer lives only in RAM. Prefer Standard bitrate for 10–15 min buffers. Close the tab when finished. Capture is unavailable on iOS Safari.
 </div>
 
 <script>
@@ -251,6 +257,7 @@
   const memHint = document.getElementById('memHint');
   const speedSelect = document.getElementById('speedSelect');
   const bufLenSelect = document.getElementById('bufLen');
+  const bitrateSelect = document.getElementById('bitrateSelect');
   const scrubRow = document.getElementById('scrubRow');
   const scrubBar = document.getElementById('scrubBar');
   const scrubLeft = document.getElementById('scrubLeft');
@@ -268,6 +275,7 @@
   let maxSeconds = 300;
   let totalBytes = 0;
   let scrubTimer = null;
+  let captureEndedCleanly = false; // true when user hit Stop sharing or our Stop button
 
   // ---------- helpers ----------
   function setStatus(text, cls) {
@@ -277,7 +285,6 @@
 
   function enableDvr(on) {
     dvrBtns.forEach(b => b.disabled = !on);
-    stopBtn.disabled = !on && mode !== 'capture';
   }
 
   function formatTime(sec) {
@@ -296,6 +303,9 @@
       if (mode === 'url') {
         bufferLabel.innerHTML = 'Native scrubbing available';
         memHint.textContent = '';
+      } else if (mode === 'capture' && captureEndedCleanly && chunks.length > 0) {
+        bufferLabel.innerHTML = `Buffer retained: <strong>${chunks.length}s approx</strong>`;
+        memHint.textContent = `~${estimateMB()} MB — still playable`;
       } else {
         bufferLabel.textContent = 'Buffer: idle';
         memHint.textContent = '';
@@ -311,35 +321,91 @@
 
   function revokeReplay() {
     if (replayUrl) {
-      URL.revokeObjectURL(replayUrl);
+      try { URL.revokeObjectURL(replayUrl); } catch (_) {}
       replayUrl = null;
     }
   }
 
-  function stopEverything() {
+  function stopRecorderOnly() {
     if (recorder && recorder.state !== 'inactive') {
       try { recorder.stop(); } catch (_) {}
     }
-    if (mediaStream) {
-      mediaStream.getTracks().forEach(t => t.stop());
-    }
     recorder = null;
+  }
+
+  function stopTracks() {
+    if (mediaStream) {
+      mediaStream.getTracks().forEach(t => {
+        try { t.stop(); } catch (_) {}
+      });
+    }
     mediaStream = null;
-    chunks = [];
-    totalBytes = 0;
+  }
+
+  function fullCleanup(keepBuffer) {
+    stopRecorderOnly();
+    stopTracks();
     isReviewing = false;
     revokeReplay();
+    if (!keepBuffer) {
+      chunks = [];
+      totalBytes = 0;
+    }
     player.srcObject = null;
-    player.removeAttribute('src');
-    player.load();
-    mode = null;
+    if (!keepBuffer) {
+      player.removeAttribute('src');
+      try { player.load(); } catch (_) {}
+    }
     scrubRow.style.display = 'none';
-    if (scrubTimer) clearInterval(scrubTimer);
+    if (scrubTimer) { clearInterval(scrubTimer); scrubTimer = null; }
+  }
+
+  function stopEverything() {
+    captureEndedCleanly = true;
+    fullCleanup(false);
+    mode = null;
     enableDvr(false);
     stopBtn.disabled = true;
     setStatus('IDLE');
     bufferLabel.textContent = 'Buffer: idle';
     memHint.textContent = '';
+  }
+
+  // Called when Chrome's native "Stop sharing" bar is used or track ends
+  function onCaptureTrackEnded() {
+    if (captureEndedCleanly) return; // already handled by our Stop button
+    captureEndedCleanly = true;
+    stopRecorderOnly();
+    // Keep the buffer playable; only drop the live stream
+    mediaStream = null;
+    if (isReviewing) {
+      // already in a replay blob — leave it alone
+      setStatus('CAPTURE ENDED — buffer still playable', 'warn');
+    } else if (chunks.length > 0) {
+      // switch to the retained buffer so the last moments remain reviewable
+      const blob = buildReplayBlob();
+      if (blob) {
+        revokeReplay();
+        replayUrl = URL.createObjectURL(blob);
+        player.srcObject = null;
+        player.muted = false;
+        player.src = replayUrl;
+        player.onloadedmetadata = () => {
+          player.currentTime = Math.max(0, (player.duration || 0) - 1);
+          player.play().catch(() => {});
+          showScrub(player.duration || 0);
+        };
+        isReviewing = true;
+        setStatus('CAPTURE ENDED — reviewing buffer', 'warn');
+      } else {
+        setStatus('CAPTURE ENDED', 'warn');
+      }
+    } else {
+      setStatus('CAPTURE ENDED', 'warn');
+    }
+    stopBtn.disabled = false;
+    enableDvr(chunks.length > 0);
+    updateBufferUI();
   }
 
   // ---------- Mode 1: Direct URL ----------
@@ -348,6 +414,7 @@
     if (!url) return;
     stopEverything();
     mode = 'url';
+    captureEndedCleanly = false;
     player.srcObject = null;
     player.src = url;
     player.muted = false;
@@ -366,10 +433,13 @@
     }
     try {
       stopEverything();
+      captureEndedCleanly = false;
+
       mediaStream = await navigator.mediaDevices.getDisplayMedia({
         video: { frameRate: 30 },
         audio: true
       });
+
       mode = 'capture';
       isReviewing = false;
       maxSeconds = parseInt(bufLenSelect.value, 10) || 300;
@@ -384,7 +454,14 @@
             ? 'video/webm;codecs=vp8,opus'
             : 'video/webm');
 
-      recorder = new MediaRecorder(mediaStream, { mimeType: mime, videoBitsPerSecond: 2500000 });
+      const bitrateVal = parseInt(bitrateSelect.value, 10);
+      const recOpts = { mimeType: mime };
+      if (bitrateVal > 0) {
+        recOpts.videoBitsPerSecond = bitrateVal;
+      }
+      // Native (0) omits the option so the browser chooses
+
+      recorder = new MediaRecorder(mediaStream, recOpts);
 
       recorder.ondataavailable = (e) => {
         if (!e.data || e.data.size === 0) return;
@@ -408,17 +485,50 @@
       enableDvr(true);
       stopBtn.disabled = false;
 
-      mediaStream.getVideoTracks()[0].onended = () => {
-        setStatus('CAPTURE ENDED', 'warn');
-        stopEverything();
-      };
+      // Chrome "Stop sharing" bar + track end
+      const vTrack = mediaStream.getVideoTracks()[0];
+      if (vTrack) {
+        vTrack.onended = onCaptureTrackEnded;
+      }
+      // Also listen on audio track in case it ends first
+      mediaStream.getAudioTracks().forEach(t => {
+        t.onended = onCaptureTrackEnded;
+      });
     } catch (err) {
       setStatus('CANCELLED', '');
       stopEverything();
     }
   };
 
-  stopBtn.onclick = () => stopEverything();
+  stopBtn.onclick = () => {
+    if (mode === 'capture' && chunks.length > 0 && !captureEndedCleanly) {
+      // Soft stop: keep the buffer, drop the live stream
+      captureEndedCleanly = true;
+      stopRecorderOnly();
+      stopTracks();
+      if (!isReviewing && chunks.length > 0) {
+        const blob = buildReplayBlob();
+        if (blob) {
+          revokeReplay();
+          replayUrl = URL.createObjectURL(blob);
+          player.srcObject = null;
+          player.muted = false;
+          player.src = replayUrl;
+          player.onloadedmetadata = () => {
+            player.currentTime = Math.max(0, (player.duration || 0) - 1);
+            player.play().catch(() => {});
+            showScrub(player.duration || 0);
+          };
+          isReviewing = true;
+        }
+      }
+      setStatus('STOPPED — buffer retained', 'warn');
+      enableDvr(true);
+      updateBufferUI();
+    } else {
+      stopEverything();
+    }
+  };
 
   // change buffer length on the fly (applies to future pruning)
   bufLenSelect.onchange = () => {
@@ -485,7 +595,6 @@
     }
     if (mode === 'capture') {
       if (isReviewing) {
-        // already inside a buffer replay — just seek
         player.currentTime = Math.max(0, player.currentTime - sec);
       } else {
         enterReview(sec);
@@ -495,21 +604,24 @@
 
   function jumpForward(sec) {
     if (mode === 'url' || (mode === 'capture' && isReviewing)) {
-      const max = player.duration || player.seekable.length
-        ? player.seekable.end(player.seekable.length - 1)
-        : player.currentTime + sec;
-      player.currentTime = Math.min(max, player.currentTime + sec);
+      let max = player.currentTime + sec;
+      if (player.duration && isFinite(player.duration)) {
+        max = Math.min(player.duration, max);
+      } else if (player.seekable && player.seekable.length > 0) {
+        max = Math.min(player.seekable.end(player.seekable.length - 1), max);
+      }
+      player.currentTime = max;
     }
   }
 
   function jumpToLive() {
     if (mode === 'url') {
-      if (player.seekable.length > 0) {
+      if (player.seekable && player.seekable.length > 0) {
         player.currentTime = player.seekable.end(player.seekable.length - 1);
       }
       return;
     }
-    if (mode === 'capture' && mediaStream) {
+    if (mode === 'capture' && mediaStream && !captureEndedCleanly) {
       isReviewing = false;
       revokeReplay();
       player.src = '';
@@ -518,7 +630,11 @@
       player.play().catch(() => {});
       setStatus('BUFFERING LIVE TAB', 'recording');
       scrubRow.style.display = 'none';
-      if (scrubTimer) clearInterval(scrubTimer);
+      if (scrubTimer) { clearInterval(scrubTimer); scrubTimer = null; }
+    } else if (mode === 'capture' && chunks.length > 0) {
+      // no live stream left — jump to end of retained buffer
+      if (!isReviewing) enterReview(0);
+      else player.currentTime = player.duration || 0;
     }
   }
 
@@ -549,8 +665,16 @@
 
   // keep UI alive while capturing
   setInterval(() => {
-    if (mode === 'capture' && !isReviewing) updateBufferUI();
+    if (mode === 'capture' && !isReviewing && !captureEndedCleanly) updateBufferUI();
   }, 2000);
+
+  // Final safety: always revoke object URLs on page unload
+  window.addEventListener('beforeunload', () => {
+    revokeReplay();
+  });
+  window.addEventListener('pagehide', () => {
+    revokeReplay();
+  });
 })();
 </script>
 </body>
