@@ -1,49 +1,54 @@
 # TRU Rewind
 
-Single-file, zero-dependency GitHub Pages player for clean live streams + instant rewind.
+Single-file, zero-dependency live-stream DVR for clean review of football (or any) streams.
 
-Built for TRU: ad-free review of football (or any) streams with a rolling ~3-minute buffer.
+Two capture paths feed one unified playback surface:
+
+- **Direct Stream URL** — paste a clean `.m3u8` / `.mp4` / `.webm`. Native controls + scrubbing.
+- **Tab Capture** — `getDisplayMedia` + rolling in-memory MediaRecorder buffer with instant rewind, scrub bar, and jump-to-live.
+
+No server, no telemetry, no external scripts.
 
 ## Live demo
 
-Once GitHub Pages is enabled on this repo (Settings → Pages → Deploy from branch `main` / root):
+https://splashdown1.github.io/tru-rewind/
 
-**https://splashdown1.github.io/tru-rewind/**
+Or open `index.html` locally / any static host.
 
-Or open `index.html` locally / via any static host.
-
-## Two modes
+## Modes
 
 ### Mode 1 — Direct Stream URL
-Paste a clean `.m3u8`, `.mp4`, or `.webm` link.
-- Strips all website chrome, ads, overlays
-- Native controls + speed (0.25×–2×) + relative seek
+Paste a clean stream link.
+- Strips website chrome, ads, overlays.
+- Native seek + speed (0.25×–2×).
 - Best on Safari / iPhone (native HLS). On Chrome prefer progressive MP4 or switch to Capture.
 
 ### Mode 2 — Tab / Screen Capture
-1. Open the game in another tab (use Brave or uBlock Origin to kill ads).
-2. Click **Capture Game Tab / Window** and share that tab (include audio if desired).
-3. A continuous MediaRecorder circular buffer (~3 min) runs in memory.
-4. Big play happens → hit **−10s / −30s / −1m / −3m** or **Replay Buffer**.
-5. Jump back to live anytime.
+1. Open the game in another tab (Brave or uBlock Origin recommended).
+2. Click **Capture Tab** and share that tab (include audio).
+3. A continuous rolling buffer (default 5 min, selectable 3 / 5 / 10 / 15 min) records in RAM.
+4. Big play → hit **−10s / −30s / −1m / −3m / −5m** or drag the scrub bar.
+5. **JUMP TO LIVE** (or press `L`) returns to the live edge instantly.
 
-**Note:** `getDisplayMedia` (tab capture) is **not available on iOS Safari**. Use Mode 1 on iPhone.
+**Note:** Tab capture is not available on iOS Safari. Use Mode 1 on iPhone.
 
 ## Controls
-- Play / Pause
+- Play / Pause (Space)
+- Relative rewind / forward buttons
+- Scrub bar (appears while reviewing the buffer)
+- Jump to Live (`L`)
 - Speed selector
-- Relative rewind buttons
-- Live Edge
-- Keyboard: Space = play/pause, ← / → = ±10s
+- Buffer length selector (affects pruning)
 
 ## Technical notes
-- Pure client-side. No server, no telemetry, no external scripts.
-- Buffer is kept in RAM only (pruned automatically).
-- Memory usage scales with bitrate × buffer length; 3 min of 1080p can be substantial — close the tab when done.
-- Works best in desktop Chrome / Edge / Brave. Firefox also supported for capture.
+- Pure client-side. Buffer lives only in RAM and is pruned automatically.
+- Memory scales with bitrate × buffer length. 10–15 min of 1080p can be substantial — close the tab when finished.
+- Works best in desktop Chrome / Edge / Brave. Firefox supported for capture.
+- Capture path uses MediaRecorder timeslices + Blob reconstruction for reliable zero-dependency DVR. Direct path uses the browser’s native media element.
 
 ## Part of the TRU family
 Sovereign, offline-first tools. No cloud dependency for the player itself.
 
 ---
+
 *Praise Jesus. Use it to review the game, not to miss the moment.*
